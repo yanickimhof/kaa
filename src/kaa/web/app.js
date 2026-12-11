@@ -186,7 +186,7 @@ function renderOverview(o) {
   $("scope").textContent = (o.state.scope || []).join(", ") || t("scope_pending");
   const st = $("status");
   st.className = "status " + (o.state.running ? "running" : o.state.last_error ? "err" : "ok");
-  $("status-text").textContent = o.state.running ? t("scanning") : o.state.last_error ? o.state.last_error : t("updated", { t: ago(o.state.last_run) });
+  $("status-text").textContent = o.state.running ? t("scanning") : o.state.last_error ? o.state.last_error : o.state.away ? t("away") : t("updated", { t: ago(o.state.last_run) });
   $("scan").disabled = $("deep").disabled = o.state.running;
   const h = o.history.map((p) => p.value), sp = $("spark");
   sp.replaceChildren();

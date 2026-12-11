@@ -41,6 +41,7 @@ class Config:
     port: int = 8473
     interval: int = 300  # seconds between automatic cycles
     networks: list[str] = field(default_factory=list)  # empty = auto-detect
+    trusted_networks: list[str] = field(default_factory=list)  # empty = every private network
     max_hosts: int = 1024
     exclude: list[str] = field(default_factory=list)  # IPs or MACs never probed
     sweep: bool = True  # gentle UDP sweep so the ARP table is complete
@@ -98,6 +99,7 @@ def load(home: Path | None = None) -> Config:
         cfg.port = int(srv.get("port", cfg.port))
         cfg.interval = int(scan.get("interval", cfg.interval))
         cfg.networks = list(scan.get("networks", cfg.networks))
+        cfg.trusted_networks = [str(x) for x in scan.get("trusted_networks", cfg.trusted_networks)]
         cfg.max_hosts = int(scan.get("max_hosts", cfg.max_hosts))
         cfg.exclude = [str(x).lower() for x in scan.get("exclude", cfg.exclude)]
         cfg.sweep = bool(scan.get("sweep", cfg.sweep))

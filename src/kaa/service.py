@@ -5,7 +5,10 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 from importlib import resources
@@ -24,7 +27,7 @@ from .config import Config
 from .db import Database, now
 from .identify import engine, learn, llm
 from .oui import REDACTED_MACS, Oui, is_randomized, ssl_context, valid_mac
-from .scope import ScopeError, build_scope, local_interfaces
+from .scope import ScopeError, UntrustedNetwork, build_scope, local_interfaces, on_trusted_network
 
 
 def builtin_signatures() -> Path:
@@ -48,7 +51,7 @@ class Service:
         self.cloud = Cloud(cfg.home, ssl_context())
         self.state: dict[str, Any] = {
             "running": False, "last_run": None, "last_error": None,
-            "last_duration": None, "scope": [], "oui_loaded": self.oui.loaded,
+            "last_duration": None, "scope": [], "away": False, "oui_loaded": self.oui.loaded,
             "ai": cfg.ai_enabled,
         }
 
@@ -79,6 +82,9 @@ class Service:
         self.state.update(running=True, last_error=None)
         try:
             self._cycle(self.cfg.portscan if ports is None else ports)
+        except UntrustedNetwork:
+            # Not on a trusted network: probe nothing, record nothing, keep the inventory as it was.
+            self.state.update(away=True, scope=[], neighbours=None, sweep=None)
         except ScopeError as exc:
             self.state["last_error"] = f"scope: {exc}"
         except Exception as exc:  # keep the service alive whatever a collector does
@@ -93,14 +99,15 @@ class Service:
                               last_duration=round(time.monotonic() - started, 1))
             self._lock.release()
             print(f"[kaa] cycle {self.state['last_run']} "
-                  f"{'ERROR ' + self.state['last_error'] if self.state['last_error'] else 'ok'} "
+                  f"{'ERROR ' + self.state['last_error'] if self.state['last_error'] else 'away' if self.state['away'] else 'ok'} "
                   f"neighbours={self.state.get('neighbours')} sweep={self.state.get('sweep')} "
                   f"took={self.state['last_duration']}s", flush=True)
         return True
 
     def _cycle(self, do_ports: bool) -> None:
         cfg, db = self.cfg, self.db
-        scope = build_scope(cfg.networks, cfg.max_hosts, cfg.exclude)
+        scope = build_scope(cfg.networks, cfg.max_hosts, cfg.exclude, cfg.trusted_networks)
+        self.state["away"] = False
         self.state["scope"] = scope.describe()
         if cfg.sweep:
             stats = arp.sweep(scope)
@@ -319,22 +326,53 @@ class Service:
             self.state["speedtest_running"] = False
             self.state["speedtest_phase"] = None
 
+    @staticmethod
+    def outage_cause() -> str:
+        """Where the break is, judged from this Mac: does the router still answer?"""
+        gw = arp.default_gateway()
+        if not gw:
+            return "no router address"
+        if sys.platform == "darwin":
+            cmd = ["/sbin/ping", "-c", "2", "-t", "3", gw]
+        elif shutil.which("ping"):
+            cmd = ["ping", "-c", "2", "-W", "2", gw]
+        else:
+            return "router not tested"
+        try:
+            answers = subprocess.run(cmd, capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return "router not tested"
+        return ("router answers: the line or the provider is down" if answers
+                else "router does not answer: Wi-Fi or the router itself")
+
     def internet_watch(self, stop: threading.Event) -> None:
-        """Every 15 s: is the Internet reachable, and how fast? Records outages with their duration."""
+        """Every 15 s: is the Internet reachable, and how fast? Records outages with their cause and duration.
+
+        Outages are only recorded on a trusted network, and a Mac that just woke up is
+        given a clean start: neither says anything about your router.
+        """
         down_since: float | None = None
         fails = 0
+        last = time.time()
         series = self.state.setdefault("net_ping", [])
         while not stop.wait(15):
+            tick, gap, last = time.time(), time.time() - last, time.time()
             ms = speed.ping()
             series.append({"ts": now(), "ms": ms})
             del series[:-60]
             ok = ms is not None
+            if gap > 60 or not on_trusted_network(self.cfg.trusted_networks):
+                if down_since is not None:
+                    why = "the Mac went to sleep" if gap > 60 else "this Mac left your trusted networks"
+                    self.db.add_event("internet_up", f"Outage not measured to the end: {why}")
+                down_since, fails = None, 0
+                continue
             fails = 0 if ok else fails + 1
             if down_since is None and fails >= 2:
-                down_since = time.time() - 30
-                self.db.add_event("internet_down", "Internet connection lost")
+                down_since = tick - 30
+                self.db.add_event("internet_down", f"Internet connection lost ({self.outage_cause()})")
             elif down_since is not None and ok:
-                mins = max(1, round((time.time() - down_since) / 60))
+                mins = max(1, round((tick - down_since) / 60))
                 self.db.add_event("internet_up", f"Internet back after about {mins} min")
                 down_since = None
 

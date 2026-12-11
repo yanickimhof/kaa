@@ -26,6 +26,10 @@ class ScopeError(ValueError):
     pass
 
 
+class UntrustedNetwork(ScopeError):
+    """Connected, but to a network that is not listed in ``scan.trusted_networks``."""
+
+
 def is_lan_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return bool(ip.is_private and not ip.is_loopback and not ip.is_link_local)
 
@@ -60,6 +64,27 @@ def local_interfaces() -> list[LocalInterface]:
             if is_lan_address(iface.ip):
                 out.append(LocalInterface(name, str(iface.ip), iface.network, mac))
     return out
+
+
+def on_trusted_network(trusted: list[str] | None) -> bool:
+    """True when this machine is on a network worth watching.
+
+    With an empty ``trusted`` list any private network counts; no network at all never does.
+    """
+    nets = [i.network for i in local_interfaces()]
+    if not nets:
+        return False
+    allowed = []
+    for raw in trusted or []:
+        try:
+            net = ipaddress.ip_network(raw, strict=False)
+        except ValueError:
+            continue
+        if isinstance(net, ipaddress.IPv4Network):
+            allowed.append(net)
+    if not allowed:
+        return not trusted  # a list made only of invalid entries trusts nothing
+    return any(n.subnet_of(t) for n in nets for t in allowed)
 
 
 class Scope:
@@ -98,7 +123,8 @@ class Scope:
 
 
 def build_scope(configured: list[str], max_hosts: int = 1024,
-                exclude: list[str] | None = None) -> Scope:
+                exclude: list[str] | None = None,
+                trusted: list[str] | None = None) -> Scope:
     interfaces = local_interfaces()
     own = {i.ip for i in interfaces}
     nets: list[ipaddress.IPv4Network] = []
@@ -117,6 +143,20 @@ def build_scope(configured: list[str], max_hosts: int = 1024,
         nets = [i.network for i in interfaces]
     if not nets:
         raise ScopeError("no private network found; are you connected?")
+    if trusted:
+        allowed: list[ipaddress.IPv4Network] = []
+        for raw in trusted:
+            try:
+                net = ipaddress.ip_network(raw, strict=False)
+            except ValueError as exc:
+                raise ScopeError(f"invalid trusted network {raw!r}") from exc
+            if isinstance(net, ipaddress.IPv4Network):
+                allowed.append(net)
+        nets = [n for n in nets if any(n.subnet_of(t) for t in allowed)]
+        if not nets:
+            raise UntrustedNetwork(
+                "connected network is not in scan.trusted_networks: nothing is probed or recorded"
+            )
     total = sum(n.num_addresses for n in nets)
     if total > max_hosts + 2 * len(nets):
         raise ScopeError(

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 — 2026-12-11
+
+- New `scan.trusted_networks` setting. Away from those networks (office, hotspot, travel), Kaa probes nothing, records nothing and leaves your inventory and score untouched.
+- Internet outages now say where the break is (router answering or not), are ignored off trusted networks, and a Mac waking from sleep no longer counts as an outage.
+
 ## 0.2.0 — 2026-11-21
 
 - Redesigned interface: fluid device drawer you can drag and interrupt, translucent materials, tighter typography.

@@ -193,3 +193,61 @@ def test_baseline_is_redone_after_a_blind_first_scan(world):
     state["v"] = full                     # discovery starts working
     service.run_cycle()
     assert not any(f["rule_id"] == "KAA-NEW-DEVICE" for f in service.db.list_findings("open"))
+
+
+def test_untrusted_network_leaves_inventory_untouched(world, monkeypatch):
+    from kaa.scope import UntrustedNetwork
+    service, _ = world
+    service.run_cycle()
+    before = [(d["mac"], d["online"]) for d in service.db.list_devices()]
+    events = len(service.db._q("select id from events"))
+
+    def refuse(*a, **k):
+        raise UntrustedNetwork("elsewhere")
+    monkeypatch.setattr(svc, "build_scope", refuse)
+    service.run_cycle()
+    assert service.state["away"] is True and service.state["last_error"] is None
+    assert [(d["mac"], d["online"]) for d in service.db.list_devices()] == before
+    assert len(service.db._q("select id from events")) == events
+
+
+def _run_watch(service, monkeypatch, pings, trusted=True, gap=15):
+    import threading
+    clock = {"t": 1000.0}
+    seq = iter(pings)
+    stop = threading.Event()
+
+    class Ticker:
+        def wait(self, _s):
+            try:
+                nxt = next(seq)
+            except StopIteration:
+                return True
+            clock["t"] += nxt[1] if isinstance(nxt, tuple) else gap
+            return False
+    monkeypatch.setattr(svc.time, "time", lambda: clock["t"])
+    state = iter([p[0] if isinstance(p, tuple) else p for p in pings])
+    monkeypatch.setattr(svc.speed, "ping", lambda: next(state))
+    monkeypatch.setattr(svc, "on_trusted_network", lambda t: trusted)
+    monkeypatch.setattr(service.__class__, "outage_cause", staticmethod(lambda: "router answers"))
+    service.internet_watch(Ticker())
+    return [e["kind"] + ": " + e["message"] for e in service.db.list_events(50)]
+
+
+def test_outage_is_traced_with_its_cause(world, monkeypatch):
+    service, _ = world
+    ev = _run_watch(service, monkeypatch, [12.0, None, None, None, 15.0])
+    assert any(e.startswith("internet_down") and "router answers" in e for e in ev)
+    assert any(e.startswith("internet_up: Internet back") for e in ev)
+
+
+def test_no_outage_recorded_off_a_trusted_network(world, monkeypatch):
+    service, _ = world
+    ev = _run_watch(service, monkeypatch, [None, None, None, None], trusted=False)
+    assert not any(e.startswith("internet_down") for e in ev)
+
+
+def test_wake_from_sleep_is_not_an_outage(world, monkeypatch):
+    service, _ = world
+    ev = _run_watch(service, monkeypatch, [(None, 3600), (None, 15), (12.0, 15)])
+    assert not any(e.startswith("internet_down") for e in ev)

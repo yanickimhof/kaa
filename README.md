@@ -68,7 +68,7 @@ Try the interface without scanning anything: `python scripts/demo.py` serves syn
 | `kaa service install` | run in the background from login (macOS) |
 | `kaa menubar` | macOS menu bar item |
 
-Settings live in the web app (gear icon) and in `config.toml` inside Kaa's data folder, which `kaa doctor` prints.
+Settings live in the web app (gear icon) and in `config.toml` inside Kaa's data folder, which `kaa doctor` prints. To keep Kaa from scanning or recording anything on other networks (work, hotspot, travel), list yours in `[scan]`: `trusted_networks = ["192.168.1.0/24"]`.
 
 ## Privacy
 

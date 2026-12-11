@@ -10,7 +10,7 @@ collectors ──► service cycle ──► SQLite ──► API ──► web 
 
 ## Cycle
 
-1. **Scope**: private networks from the active interfaces, or `scan.networks`.
+1. **Scope**: private networks from the active interfaces, or `scan.networks`. With `scan.trusted_networks`, only active networks inside that list are used; on any other network the cycle is skipped.
 2. **Discover**: gentle UDP sweep, then the OS ARP table. Local interfaces are added.
 3. **Enrich**: vendor from the IEEE registry, reverse DNS, mDNS services, SSDP headers.
 4. **Port check** (opt in): TCP connect on a short list.
