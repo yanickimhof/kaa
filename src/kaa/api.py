@@ -38,11 +38,15 @@ def hostname(header: str) -> str:
     return header.rsplit(":", 1)[0] if ":" in header else header
 
 
+OFFLINE_DELAYS = (15, 60, 240, 720, 1440)  # minutes, mirrored in web/app.js
+
+
 class DevicePatch(BaseModel):
     trust: str | None = None
     label: str | None = None
     device_class: str | None = None
     critical: bool | None = None
+    offline_after: int | None = None
 
 
 class NetatmoConfig(BaseModel):
@@ -157,6 +161,10 @@ def create_app(service: Service, token: str) -> FastAPI:
             fields["label"] = body.label.strip()[:80] or None
         if body.critical is not None:
             fields["critical"] = 1 if body.critical else 0
+        if body.offline_after is not None:
+            if body.offline_after not in OFFLINE_DELAYS:
+                raise HTTPException(422, "invalid offline delay")
+            fields["offline_after"] = body.offline_after
         learned: list[str] = []
         if body.device_class is not None:
             if body.device_class != "auto" and body.device_class not in CLASSES:

@@ -535,6 +535,9 @@ async function openDrawer(id) {
   inp.addEventListener("change", () => save(id, { label: inp.value }));
   const crit = el("input", { type: "checkbox", class: "sw" }); crit.checked = d.critical === 1;
   crit.addEventListener("change", () => save(id, { critical: crit.checked }));
+  const delay = el("select", { class: "select" }, ...[[15, "m15"], [60, "h1"], [240, "h4"], [720, "h12"], [1440, "h24"]].map(([v, l]) =>
+    el("option", { value: v, selected: (d.offline_after || 15) === v }, t(l))));
+  delay.addEventListener("change", () => save(id, { offline_after: Number(delay.value) }));
   const pres = await api(`/api/devices/${id}/presence`).catch(() => null);
   const kv = (pairs) => pairs.filter(([, v]) => v).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]);
   showDrawer([
@@ -542,7 +545,8 @@ async function openDrawer(id) {
     el("div", { class: "block" }, el("span", { class: "pill", style: `color:${col}` }, icon(gi), el("span", { style: "color:var(--text)" },
       label + (d.class !== "unknown" ? ` · ${Math.round(d.class_conf * 100)}% · ${d.class_source === "ai" ? t("by_ai") : t("by_rules")}` : "")))),
     el("div", { class: "block" }, el("h2", {}, t("name")), inp),
-    el("div", { class: "block" }, el("div", { class: "set" }, el("div", { class: "lbl" }, t("critical"), el("small", {}, t("critical_hint"))), crit)),
+    el("div", { class: "block" }, el("div", { class: "set" }, el("div", { class: "lbl" }, t("critical"), el("small", {}, t("critical_hint"))), crit),
+      d.critical === 1 ? el("div", { class: "set" }, el("div", { class: "lbl" }, t("offline_after"), el("small", {}, t("offline_after_hint"))), delay) : null),
     d.critical === 1 ? el("div", { class: "block" }, el("h2", {}, t("fw_title")),
       el("div", { class: "set" }, el("div", { class: "lbl" }, d.firmware_checked ? t("fw_last", { t: new Date(d.firmware_checked).toLocaleDateString(LANG) }) : t("fw_never"), el("small", {}, t("fw_hint"))),
         el("button", { class: "link", onclick: async () => { await api(`/api/devices/${id}/firmware-checked`, { method: "POST", body: "{}" }); await refresh(); await openDrawer(id); } }, t("fw_mark")))) : null,

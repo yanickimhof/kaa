@@ -75,6 +75,8 @@ class Database:
         cols = {r["name"] for r in self.conn.execute("pragma table_info(devices)")}
         if "critical" not in cols:  # added in 0.1.2
             self.conn.execute("alter table devices add column critical integer")
+        if "offline_after" not in cols:  # minutes before the offline alert, null = default
+            self.conn.execute("alter table devices add column offline_after integer")
         self.conn.commit()
 
     # ---- helpers -------------------------------------------------------
@@ -136,7 +138,7 @@ class Database:
         return gone
 
     def set_fields(self, device_id: int, **fields: Any) -> None:
-        allowed = {"hostname", "vendor", "label", "trust", "ip", "critical"}
+        allowed = {"hostname", "vendor", "label", "trust", "ip", "critical", "offline_after"}
         sets = {k: v for k, v in fields.items() if k in allowed}
         if not sets:
             return

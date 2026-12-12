@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Choose how long a critical device may stay offline before Kaa alerts you (15 min to 24 h), for locks and sensors that sleep.
+
 ## 0.3.0 — 2026-12-11
 
 - New `scan.trusted_networks` setting. Away from those networks (office, hotspot, travel), Kaa probes nothing, records nothing and leaves your inventory and score untouched.

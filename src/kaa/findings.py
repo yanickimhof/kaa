@@ -21,7 +21,7 @@ IOT_CLASSES = {"camera", "lock", "appliance", "iot", "plug", "light", "sensor", 
 PEOPLE_CLASSES = {"computer", "phone", "tablet", "wearable"}
 WEAK_WIFI = {"open", "wep", "wpa"}
 FLAP_DROPS = 4              # disconnections within one hour
-CRITICAL_OFFLINE_MIN = 15   # minutes before a critical device is reported missing
+CRITICAL_OFFLINE_MIN = 15   # default delay before a critical device is reported missing
 FIRMWARE_DAYS = 180         # days before a critical device is due a firmware check
 
 
@@ -55,7 +55,7 @@ def evaluate(devices: list[dict], ctx: dict[str, Any]) -> list[FindingSpec]:
             specs.append(_spec(did, "KAA-FLAPPING", "low", name, {"drops_last_hour": drops}))
 
         minutes = ctx.get("offline_min", {}).get(did)
-        if d.get("critical") == 1 and minutes is not None and minutes >= CRITICAL_OFFLINE_MIN:
+        if d.get("critical") == 1 and minutes is not None and minutes >= (d.get("offline_after") or CRITICAL_OFFLINE_MIN):
             specs.append(_spec(did, "KAA-CRITICAL-OFFLINE", "high", name, {"minutes": int(minutes)}))
 
         if d["randomized"] and d["trust"] == "unknown":

@@ -163,6 +163,8 @@ def test_manual_type_sticks_and_teaches_similar_devices(world):
 
 
 def test_findings_are_served_in_the_chosen_language_and_critical_devices_are_watched(world):
+    import datetime as dt
+
     from fastapi.testclient import TestClient
 
     from kaa.api import create_app
@@ -182,6 +184,14 @@ def test_findings_are_served_in_the_chosen_language_and_critical_devices_are_wat
     service.db._x("update devices set online=0, last_seen='2000-01-01T00:00:00+00:00' where id=?", (dev["id"],))
     service.evaluate()
     assert "KAA-CRITICAL-OFFLINE" in {f["rule_id"] for f in service.db.list_findings("open")}
+    # a device that sleeps gets a longer delay: two hours away is not an alert under 4 h
+    url = f"/api/devices/{dev['id']}"
+    assert c.patch(url, json={"offline_after": 7}, headers=hdr).status_code == 422
+    assert c.patch(url, json={"offline_after": 240}, headers=hdr).json()["offline_after"] == 240
+    seen = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2)).isoformat(timespec="seconds")
+    service.db._x("update devices set last_seen=? where id=?", (seen, dev["id"]))
+    service.evaluate()
+    assert "KAA-CRITICAL-OFFLINE" not in {f["rule_id"] for f in service.db.list_findings("open")}
 
 
 def test_report_and_internet_endpoints(world, monkeypatch):
